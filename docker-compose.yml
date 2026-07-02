@@ -1,0 +1,98 @@
+version: '3.8'
+
+services:
+  # ===== Инфраструктура =====
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"  # management UI: localhost:15672 (guest/guest)
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  product-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: products
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./product-service/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+
+  order-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./order-service/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5434:5432"
+
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - "8025:8025"  # web UI для просмотра "отправленных" писем
+
+  # ===== Микросервисы =====
+  product-service:
+    build: ./product-service
+    environment:
+      DB_HOST: product-db
+      DB_NAME: products
+    depends_on:
+      - product-db
+    ports:
+      - "8081:8080"
+
+  order-service:
+    build: ./order-service
+    environment:
+      DB_HOST: order-db
+      DB_NAME: orders
+      RABBITMQ_HOST: rabbitmq
+      PRODUCT_SERVICE_URL: http://product-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+    depends_on:
+      - order-db
+      - rabbitmq
+      - product-service
+    ports:
+      - "8082:8080"
+
+  payment-service:
+    build: ./payment-service
+    ports:
+      - "8083:8080"
+
+  notification-service:
+    build: ./notification-service
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
+      MAILER_DSN: smtp://mailhog:1025
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  api-gateway:
+    build: ./api-gateway
+    environment:
+      PRODUCT_SERVICE_URL: http://product-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      JWT_SECRET: dev-secret-change-in-production
+    depends_on:
+      - product-service
+      - order-service
+    ports:
+      - "8080:8080"  # единственный сервис, открытый "наружу" в реальном проде

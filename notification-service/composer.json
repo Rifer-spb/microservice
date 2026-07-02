@@ -1,0 +1,15 @@
+{
+    "name": "shop/notification-service",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "php-amqplib/php-amqplib": "^3.6",
+        "monolog/monolog": "^3.5",
+        "symfony/mailer": "^6.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "NotificationService\\": "src/"
+        }
+    }
+}
